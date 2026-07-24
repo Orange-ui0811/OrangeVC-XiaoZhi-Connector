@@ -1,0 +1,151 @@
+# OrangeVC 小智连接器
+
+[English name: OrangeVC XiaoZhi Connector](docs/architecture.md)
+
+一个本地运行、可扩展的小智 MCP 连接器。它让小智客户端通过语音调用
+OrangeVC 的受控功能，同时保留平台原有的权限、确认、配额扣除和失败退款规则。
+StackChan 是首个推荐设备，但不是使用本项目的前提。
+
+> 当前版本：`v0.2.0`。OrangeVC 正式域名和 HTTPS 启用前，本仓库用于源码审阅、
+> 本地开发及维护者通过 SSH 隧道联调，不代表公众可以直接连接生产服务。
+
+## 能做什么
+
+- 连接官方小智 MCP WSS，并自动重连和维持会话。
+- 使用一次性绑定码把本机连接器绑定到 OrangeVC 账号。
+- 通过语音使用配额查询、GitHub 榜单、智能分析、方案设计、上线体检、
+  开源 Issue、任务和通知等 OrangeVC 流程。
+- 固定菜单优先使用本地规则；用户可选用自己的 OpenAI 兼容模型辅助理解自由表达。
+- 通过三个稳定接口扩展其他设备、平台和语音流程，无需修改连接核心。
+
+## Windows 快速开始
+
+要求 Windows 10/11 和 Python 3.11 或更高版本。下载源码或 Windows 启动包后，
+双击：
+
+```text
+OrangeVC-XiaoZhi-Connector.cmd
+```
+
+首次运行会在当前目录创建 `.venv` 并安装依赖，之后直接打开连接器。
+
+1. 正式环境选择“HTTPS 正式地址”，填写 OrangeVC 的 HTTPS 地址。
+2. 维护者联调可选择“SSH 隧道测试”，自行填写服务器、SSH 用户和私钥。
+3. 打开绑定页面，在 OrangeVC 中生成一次性绑定码。
+4. 填写设备名称、绑定码和小智 MCP 地址，点击“绑定并连接”。
+5. 状态显示“已连接”后，对小智说“可以使用 OrangeVC 平台了吗”。
+
+连接器不会修改小智或 StackChan 固件，停止连接后设备保持原有配置。
+
+## 小智客户端配置
+
+官方模式只接受：
+
+```text
+wss://api.xiaozhi.me/mcp/?token=...
+```
+
+完整地址包含凭据，应从小智后台复制并直接粘贴到连接器，不要提交到 Issue、
+聊天记录或配置文件。其他兼容服务必须主动勾选“使用自定义小智兼容服务”，
+并自行确认服务可信。
+
+## StackChan 示例
+
+官方 CoreS3 成品版保持原固件和小智配置即可。连接器运行在用户电脑，通过小智
+MCP 与设备交互，不要求为 OrangeVC 刷机。设备显示能力取决于当前固件对
+`displayText` 和 `displayOptions` 的支持。
+
+## OrangeVC 连接
+
+公网地址必须使用 HTTPS；HTTP 只允许 `localhost`、`127.0.0.1` 和 `::1`。
+OrangeVC 服务端不在本仓库中。公开协议见
+[平台适配器开发文档](docs/platform-adapters.md)。
+
+维护者本地联调示例：
+
+```powershell
+python -m orangevc_xiaozhi_connector configure-orangejd `
+  --base-url http://127.0.0.1:8080/api `
+  --code ABCD2345 `
+  --device-name "开发测试设备"
+python -m orangevc_xiaozhi_connector doctor
+python -m orangevc_xiaozhi_connector run --agent fake --backend remote
+```
+
+## 模型辅助识别
+
+标准菜单和多轮流程无需模型。只有本地规则无法识别时，才会调用用户主动配置的
+OpenAI 兼容接口。模型 API Key 必须测试成功后才能启用，并且只保存在操作系统
+凭据库中。
+
+## 自定义设备和平台
+
+扩展层分为：
+
+- `DeviceTransport`：设备连接、MCP 消息、重连和心跳。
+- `PlatformAdapter`：绑定、准备、确认、状态和取消。
+- `WorkflowProvider`：菜单、多轮提问、参数校验、朗读和显示选项。
+
+参考：
+
+- [架构说明](docs/architecture.md)
+- [设备传输开发](docs/device-transports.md)
+- [平台适配器开发](docs/platform-adapters.md)
+- [自定义设备示例](examples/custom_device.py)
+- [自定义平台示例](examples/custom_platform.py)
+- [模拟平台](examples/mock_platform_server.py)
+
+平台响应至少会被规范化为：
+
+```json
+{
+  "status": "SUCCEEDED",
+  "spokenMessage": "操作已经完成",
+  "displayText": "操作已经完成",
+  "displayOptions": [],
+  "needsConfirmation": false,
+  "taskId": ""
+}
+```
+
+## 开发
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m orangevc_xiaozhi_connector demo `
+  --agent fake --instruction "我的配额还有多少"
+```
+
+旧的 `orangejd_bridge` 包、`orangejd-bridge` 命令和两个 StackChan 启动脚本仅在
+`v0.2.x` 保留兼容，后续版本将删除。首次读取旧凭据时会自动迁移到新的系统凭据项。
+
+## 安全
+
+- 小智 WSS、OrangeVC Device Token 和模型 API Key 只存系统凭据库。
+- `settings.json` 只保存非敏感设置。
+- 日志会脱敏 Authorization、Token、绑定码、API Key 和 URL 查询凭据。
+- “安全与诊断”页面只显示是否配置，不显示凭据内容。
+- `clear-all` 会清理新版和旧版凭据：
+
+```powershell
+orangevc-connector-cli clear-all
+```
+
+请不要在公开 Issue 中粘贴凭据。漏洞报告方式见 [SECURITY.md](SECURITY.md)。
+
+## 故障排查
+
+- 首次启动失败：确认 `python --version` 为 3.11+，并检查依赖下载网络。
+- 小智返回 401：MCP 地址中的 Token 已失效，需要在小智后台重新生成。
+- OrangeVC 授权无效：在网页端重新生成绑定码并绑定。
+- 一直重连：检查电脑网络、小智服务状态、系统时间和代理。
+- `new version failed`：通常是设备固件版本检查失败，与 OrangeVC MCP 工具注册是两条链路。
+- 任务生成中：连接器会持续查询；完成后应主动朗读 `spokenMessage`。
+
+## 参与贡献
+
+提交改动前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 和
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。本项目采用
+[Apache License 2.0](LICENSE)，许可证不授予 OrangeVC 商标使用权。

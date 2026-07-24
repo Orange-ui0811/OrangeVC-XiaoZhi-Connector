@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+runtime/
+*.egg-info/
+build/
+dist/
+.coverage
+coverage.xml
+*.log
+settings.json
+bridge.db
+platform-session.json
+guided-conversation.json

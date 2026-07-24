@@ -1,0 +1,31 @@
+[project]
+name = "orangevc-xiaozhi-connector"
+version = "0.2.0"
+description = "Extensible XiaoZhi client connector for OrangeVC and compatible platforms"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = [
+  "keyring>=25,<26",
+  "mcp[cli]>=1.10,<2",
+  "websockets>=14,<17",
+]
+
+[project.scripts]
+orangevc-connector = "orangevc_xiaozhi_connector.gui:main"
+orangevc-connector-cli = "orangevc_xiaozhi_connector.cli:main"
+orangejd-bridge = "orangevc_xiaozhi_connector.cli:main"
+orangejd-connector = "orangevc_xiaozhi_connector.gui:main"
+
+[project.urls]
+Documentation = "https://github.com/Orange-ui0811/OrangeVC-XiaoZhi-Connector#readme"
+Issues = "https://github.com/Orange-ui0811/OrangeVC-XiaoZhi-Connector/issues"
+Source = "https://github.com/Orange-ui0811/OrangeVC-XiaoZhi-Connector"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["orangevc_xiaozhi_connector*", "orangejd_bridge*"]
