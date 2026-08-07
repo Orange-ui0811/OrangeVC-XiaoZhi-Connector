@@ -13,3 +13,6 @@ settings.json
 bridge.db
 platform-session.json
 guided-conversation.json
+connection-state.json
+mcp-protocol.jsonl
+mcp-protocol.jsonl.old

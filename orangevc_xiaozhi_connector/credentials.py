@@ -4,12 +4,9 @@ from urllib.parse import parse_qs, urlparse
 
 
 SERVICE_NAME = "OrangeVC.XiaoZhiConnector"
-LEGACY_SERVICE_NAMES = ("OrangeJD.StackChanBridge",)
 XIAOZHI_ENDPOINT_KEY = "xiaozhi-mcp-endpoint"
 ORANGEVC_BASE_URL_KEY = "orangevc-base-url"
 ORANGEVC_DEVICE_TOKEN_KEY = "orangevc-device-token"
-ORANGEJD_BASE_URL_KEY = "orangejd-base-url"
-ORANGEJD_DEVICE_TOKEN_KEY = "orangejd-device-token"
 LOCAL_MODEL_API_KEY = "local-model-api-key"
 
 
@@ -57,7 +54,7 @@ def clear_xiaozhi_endpoint() -> None:
     _delete_all(keyring, (XIAOZHI_ENDPOINT_KEY,))
 
 
-def validate_orangejd_base_url(base_url: str) -> str:
+def validate_orangevc_base_url(base_url: str) -> str:
     value = base_url.strip().rstrip("/")
     parsed = urlparse(value)
     local = parsed.hostname in {"127.0.0.1", "localhost", "::1"}
@@ -71,7 +68,7 @@ def validate_orangejd_base_url(base_url: str) -> str:
 def save_orangevc_credentials(base_url: str, token: str) -> None:
     import keyring
 
-    normalized = validate_orangejd_base_url(base_url)
+    normalized = validate_orangevc_base_url(base_url)
     if not token.startswith("ojd_") or len(token) < 30:
         raise ValueError("OrangeVC 设备令牌格式不正确")
     keyring.set_password(SERVICE_NAME, ORANGEVC_BASE_URL_KEY, normalized)
@@ -81,11 +78,11 @@ def save_orangevc_credentials(base_url: str, token: str) -> None:
 def load_orangevc_credentials() -> tuple[str, str]:
     import keyring
 
-    base_url = _get_with_legacy(keyring, ORANGEVC_BASE_URL_KEY, ORANGEJD_BASE_URL_KEY)
-    token = _get_with_legacy(keyring, ORANGEVC_DEVICE_TOKEN_KEY, ORANGEJD_DEVICE_TOKEN_KEY)
+    base_url = keyring.get_password(SERVICE_NAME, ORANGEVC_BASE_URL_KEY)
+    token = keyring.get_password(SERVICE_NAME, ORANGEVC_DEVICE_TOKEN_KEY)
     if not base_url or not token:
-        raise RuntimeError("尚未绑定 OrangeVC 账号，请先运行 configure-orangejd")
-    return validate_orangejd_base_url(base_url), token
+        raise RuntimeError("尚未绑定 OrangeVC 账号，请先运行 configure-orangevc")
+    return validate_orangevc_base_url(base_url), token
 
 
 def clear_orangevc_credentials() -> None:
@@ -96,8 +93,6 @@ def clear_orangevc_credentials() -> None:
         (
             ORANGEVC_BASE_URL_KEY,
             ORANGEVC_DEVICE_TOKEN_KEY,
-            ORANGEJD_BASE_URL_KEY,
-            ORANGEJD_DEVICE_TOKEN_KEY,
         ),
     )
 
@@ -126,27 +121,6 @@ def clear_local_model_api_key() -> None:
     _delete_all(keyring, (LOCAL_MODEL_API_KEY,))
 
 
-def migrate_legacy_credentials() -> list[str]:
-    import keyring
-
-    migrated: list[str] = []
-    mappings = {
-        XIAOZHI_ENDPOINT_KEY: XIAOZHI_ENDPOINT_KEY,
-        ORANGEJD_BASE_URL_KEY: ORANGEVC_BASE_URL_KEY,
-        ORANGEJD_DEVICE_TOKEN_KEY: ORANGEVC_DEVICE_TOKEN_KEY,
-        LOCAL_MODEL_API_KEY: LOCAL_MODEL_API_KEY,
-    }
-    for legacy_service in LEGACY_SERVICE_NAMES:
-        for old_key, new_key in mappings.items():
-            if keyring.get_password(SERVICE_NAME, new_key):
-                continue
-            value = keyring.get_password(legacy_service, old_key)
-            if value:
-                keyring.set_password(SERVICE_NAME, new_key, value)
-                migrated.append(new_key)
-    return migrated
-
-
 def clear_all_credentials() -> None:
     clear_xiaozhi_endpoint()
     clear_orangevc_credentials()
@@ -158,35 +132,18 @@ def credential_status() -> dict[str, bool]:
 
     return {
         "xiaozhi": bool(_get_with_legacy(keyring, XIAOZHI_ENDPOINT_KEY)),
-        "orangevc": bool(
-            _get_with_legacy(keyring, ORANGEVC_DEVICE_TOKEN_KEY, ORANGEJD_DEVICE_TOKEN_KEY)
-        ),
+        "orangevc": bool(keyring.get_password(SERVICE_NAME, ORANGEVC_DEVICE_TOKEN_KEY)),
         "model": bool(_get_with_legacy(keyring, LOCAL_MODEL_API_KEY)),
     }
 
 
-def _get_with_legacy(keyring, key: str, legacy_key: str | None = None) -> str | None:
-    value = keyring.get_password(SERVICE_NAME, key)
-    if value:
-        return value
-    for service in LEGACY_SERVICE_NAMES:
-        value = keyring.get_password(service, legacy_key or key)
-        if value:
-            keyring.set_password(SERVICE_NAME, key, value)
-            return value
-    return None
+def _get_with_legacy(keyring, key: str) -> str | None:
+    return keyring.get_password(SERVICE_NAME, key)
 
 
 def _delete_all(keyring, keys: tuple[str, ...]) -> None:
-    for service in (SERVICE_NAME, *LEGACY_SERVICE_NAMES):
-        for key in keys:
-            try:
-                keyring.delete_password(service, key)
-            except keyring.errors.PasswordDeleteError:
-                pass
-
-
-# One-release compatibility aliases.
-save_orangejd_credentials = save_orangevc_credentials
-load_orangejd_credentials = load_orangevc_credentials
-clear_orangejd_credentials = clear_orangevc_credentials
+    for key in keys:
+        try:
+            keyring.delete_password(SERVICE_NAME, key)
+        except keyring.errors.PasswordDeleteError:
+            pass

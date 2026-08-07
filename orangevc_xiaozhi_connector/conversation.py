@@ -721,12 +721,24 @@ class GuidedConversation:
     def _is_platform_activation(message: str) -> bool:
         normalized = re.sub(r"[\s，。！？、,.!?：:]", "", message).lower()
         normalized = normalized.replace("orange vc", "orangevc")
-        return any(phrase in normalized for phrase in (
-            "可以使用orangevc平台了吗",
-            "能使用orangevc平台了吗",
-            "可以连接orangevc平台了吗",
-            "orangevc平台可以使用了吗",
-        ))
+        has_platform_context = "orangevc" in normalized or "平台" in normalized
+        if not has_platform_context:
+            return False
+        activation_terms = (
+            "使用",
+            "可用",
+            "可以用",
+            "能用",
+            "支持",
+            "连接",
+            "进入",
+            "开启",
+            "启动",
+            "启用",
+            "激活",
+            "功能",
+        )
+        return any(term in normalized for term in activation_terms)
 
     @staticmethod
     def _is_platform_exit(message: str) -> bool:
@@ -743,7 +755,7 @@ class GuidedConversation:
     def _looks_like_platform_request(message: str) -> bool:
         lowered = message.lower()
         return any(term in lowered for term in (
-            "orangevc", "orangejd", "配额", "余额", "智能分析", "趋势", "方案",
+            "orangevc", "配额", "余额", "智能分析", "趋势", "方案",
             "体检", "榜单", "issue", "开源", "贡献指南", "岗位匹配", "语音任务", "任务记录", "通知",
         ))
 

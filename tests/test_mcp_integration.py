@@ -21,7 +21,11 @@ class McpIntegrationTest(unittest.IsolatedAsyncioTestCase):
             )
             async with stdio_client(params) as (read_stream, write_stream):
                 async with ClientSession(read_stream, write_stream) as session:
-                    await session.initialize()
+                    initialization = await session.initialize()
+                    self.assertEqual(
+                        "orangevc-xiaozhi-connector",
+                        initialization.serverInfo.name,
+                    )
                     listed = await session.list_tools()
                     names = {tool.name for tool in listed.tools}
                     self.assertEqual(

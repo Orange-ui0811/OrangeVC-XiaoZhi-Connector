@@ -13,14 +13,14 @@ from .config import Settings, data_dir
 from .adapters.orangevc import OrangeVCAdapter
 from .credentials import (
     clear_all_credentials,
-    clear_orangejd_credentials,
+    clear_orangevc_credentials,
     clear_xiaozhi_endpoint,
-    load_orangejd_credentials,
+    load_orangevc_credentials,
     load_local_model_api_key,
     load_xiaozhi_endpoint,
-    save_orangejd_credentials,
+    save_orangevc_credentials,
     save_xiaozhi_endpoint,
-    validate_orangejd_base_url,
+    validate_orangevc_base_url,
 )
 from .security import configure_secure_logging
 from .service import BridgeService, RemoteBridgeService
@@ -42,7 +42,7 @@ def _service(agent_mode: str, backend: str = "fake"):
     else:
         router = ClaudeCodeRouter(settings.claude_command) if agent_mode == "claude" else RuleFirstRouter()
     if backend == "remote":
-        base_url, token = load_orangejd_credentials()
+        base_url, token = load_orangevc_credentials()
         adapter = OrangeVCAdapter(base_url, token)
         conversation = OrangeVCWorkflowProvider().create_conversation(adapter)
         return RemoteBridgeService(router, adapter, conversation)
@@ -59,10 +59,10 @@ def configure_xiaozhi(allow_custom: bool = False) -> None:
     print("小智 MCP 接入点已安全保存到系统凭据库。")
 
 
-def configure_orangejd(base_url: str, code: str, device_name: str) -> None:
-    normalized_url = validate_orangejd_base_url(base_url)
+def configure_orangevc(base_url: str, code: str, device_name: str) -> None:
+    normalized_url = validate_orangevc_base_url(base_url)
     result = OrangeVCAdapter(normalized_url).bind(code, device_name)
-    save_orangejd_credentials(normalized_url, str(result["token"]))
+    save_orangevc_credentials(normalized_url, str(result["token"]))
     print(f"OrangeVC 账号绑定成功，设备：{result['deviceName']}。设备令牌已保存到系统凭据库。")
 
 
@@ -77,7 +77,7 @@ def doctor() -> int:
     except Exception as exc:
         checks.append(("小智 MCP 凭据", False, str(exc)))
     try:
-        base_url, _ = load_orangejd_credentials()
+        base_url, _ = load_orangevc_credentials()
         checks.append(("OrangeVC 设备授权", True, base_url + "（令牌已隐藏）"))
     except Exception as exc:
         checks.append(("OrangeVC 设备授权", False, str(exc)))
@@ -115,11 +115,11 @@ def main() -> None:
         help="允许使用非 api.xiaozhi.me 的 WSS 兼容服务",
     )
     sub.add_parser("clear-xiaozhi", help="删除本机保存的小智 MCP 接入点")
-    orangejd_parser = sub.add_parser("configure-orangejd", help="使用一次性绑定码连接 OrangeVC")
-    orangejd_parser.add_argument("--base-url", required=True)
-    orangejd_parser.add_argument("--code", required=True)
-    orangejd_parser.add_argument("--device-name", default="")
-    sub.add_parser("clear-orangejd", help="删除本机保存的 OrangeVC 设备授权")
+    orangevc_parser = sub.add_parser("configure-orangevc", help="使用一次性绑定码连接 OrangeVC")
+    orangevc_parser.add_argument("--base-url", required=True)
+    orangevc_parser.add_argument("--code", required=True)
+    orangevc_parser.add_argument("--device-name", default="")
+    sub.add_parser("clear-orangevc", help="删除本机保存的 OrangeVC 设备授权")
     sub.add_parser("clear-all", help="删除连接器保存的全部凭据")
     sub.add_parser("doctor", help="检查本地运行条件")
     demo_parser = sub.add_parser("demo", help="运行不连接小智客户端的本地演示")
@@ -134,13 +134,13 @@ def main() -> None:
     configure_secure_logging()
     if args.command == "configure-xiaozhi":
         configure_xiaozhi(args.custom)
-    elif args.command == "configure-orangejd":
-        configure_orangejd(args.base_url, args.code, args.device_name)
+    elif args.command == "configure-orangevc":
+        configure_orangevc(args.base_url, args.code, args.device_name)
     elif args.command == "clear-xiaozhi":
         clear_xiaozhi_endpoint()
         print("本机保存的小智 MCP 接入点已删除。")
-    elif args.command == "clear-orangejd":
-        clear_orangejd_credentials()
+    elif args.command == "clear-orangevc":
+        clear_orangevc_credentials()
         print("本机保存的 OrangeVC 设备授权已删除。")
     elif args.command == "clear-all":
         clear_all_credentials()

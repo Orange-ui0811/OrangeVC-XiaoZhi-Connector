@@ -17,30 +17,39 @@ from urllib.parse import urlparse
 
 from .agent import OpenAiCompatibleRouter
 from .adapters.orangevc import OrangeVCAdapter
+from .client import OrangeVCClient
 from .config import Settings, data_dir
 from .credentials import (
     clear_all_credentials,
     clear_local_model_api_key,
-    clear_orangejd_credentials,
+    clear_orangevc_credentials,
     clear_xiaozhi_endpoint,
     credential_status,
     load_local_model_api_key,
-    load_orangejd_credentials,
+    load_orangevc_credentials,
     load_xiaozhi_endpoint,
-    migrate_legacy_credentials,
-    save_orangejd_credentials,
+    save_orangevc_credentials,
     save_local_model_api_key,
     save_xiaozhi_endpoint,
-    validate_orangejd_base_url,
+    validate_orangevc_base_url,
+)
+from .diagnostics import (
+    bridge_summary,
+    diagnostic_lines,
+    last_tool_call_summary,
+    read_runtime_state,
+    tool_discovery_summary,
+    write_runtime_state,
 )
 from .security import redact
 
 
 TEST_MODE = "SSH 隧道测试"
 HTTPS_MODE = "HTTPS 正式地址"
+LOCAL_MODE = "本机项目"
 DEFAULT_SERVER = ""
 DEFAULT_USER = ""
-DEFAULT_PORT = 18080
+DEFAULT_PORT = 28080
 
 
 def https_api_base(value: str) -> str:
@@ -55,8 +64,30 @@ def https_api_base(value: str) -> str:
     path = parsed.path.rstrip("/")
     if not path:
         path = "/api"
-    return validate_orangejd_base_url(
+    return validate_orangevc_base_url(
         f"{parsed.scheme}://{parsed.netloc}{path}"
+    )
+
+
+def local_api_base(host: str, port: str, api_path: str) -> str:
+    hostname = host.strip() or "127.0.0.1"
+    if hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("本机项目地址只能使用 127.0.0.1、localhost 或 ::1")
+    try:
+        port_number = int(port.strip())
+    except ValueError as exc:
+        raise ValueError("本机项目端口必须是数字") from exc
+    if not 1 <= port_number <= 65535:
+        raise ValueError("本机项目端口必须在 1 到 65535 之间")
+    path = api_path.strip() or "/api"
+    if not path.startswith("/"):
+        path = "/" + path
+    parsed_path = urlparse(path)
+    if parsed_path.scheme or parsed_path.netloc or parsed_path.query or parsed_path.fragment:
+        raise ValueError("API 地址只能填写路径，例如 /api")
+    authority = f"[{hostname}]" if hostname == "::1" else hostname
+    return validate_orangevc_base_url(
+        f"http://{authority}:{port_number}{path.rstrip('/')}"
     )
 
 
@@ -96,8 +127,8 @@ class ConnectorApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("OrangeVC 小智连接器")
-        self.root.geometry("800x830")
-        self.root.minsize(720, 720)
+        self.root.geometry("860x920")
+        self.root.minsize(780, 780)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
         self.mode = tk.StringVar(value=TEST_MODE)
@@ -105,12 +136,19 @@ class ConnectorApp:
         self.username = tk.StringVar(value=DEFAULT_USER)
         self.key_path = tk.StringVar(value=default_key_path())
         self.https_url = tk.StringVar(value="")
+        self.local_host = tk.StringVar(value="127.0.0.1")
+        self.local_port = tk.StringVar(value="8080")
+        self.local_api_path = tk.StringVar(value="/api")
         self.device_name = tk.StringVar(value="小智客户端")
         self.link_code = tk.StringVar(value="")
         self.xiaozhi_endpoint = tk.StringVar(value="")
         self.status = tk.StringVar(value="尚未连接")
         self.saved_xiaozhi = tk.StringVar(value="未配置")
-        self.saved_orangejd = tk.StringVar(value="未绑定")
+        self.saved_orangevc = tk.StringVar(value="未绑定")
+        self.platform_health = tk.StringVar(value="未绑定")
+        self.xiaozhi_health = tk.StringVar(value="未启动")
+        self.tools_health = tk.StringVar(value="尚未发现（0/4）")
+        self.tool_call_health = tk.StringVar(value="从未调用")
         settings = Settings.load()
         self.local_model_enabled = tk.BooleanVar(value=settings.local_model_enabled)
         self.local_model_endpoint = tk.StringVar(value=settings.local_model_endpoint)
@@ -126,6 +164,8 @@ class ConnectorApp:
         self.events: queue.Queue[str] = queue.Queue()
         self.tunnel_process: subprocess.Popen | None = None
         self.bridge_process: subprocess.Popen | None = None
+        self.platform_verified = False
+        self._last_overview_refresh = 0.0
 
         self._configure_style()
         self._build()
@@ -162,7 +202,11 @@ class ConnectorApp:
         mode_row.pack(fill="x")
         ttk.Label(mode_row, text="连接方式", style="Section.TLabel").pack(side="left")
         mode_box = ttk.Combobox(
-            mode_row, textvariable=self.mode, values=[TEST_MODE, HTTPS_MODE], state="readonly", width=22
+            mode_row,
+            textvariable=self.mode,
+            values=[TEST_MODE, LOCAL_MODE, HTTPS_MODE],
+            state="readonly",
+            width=22,
         )
         mode_box.pack(side="right")
         mode_box.bind("<<ComboboxSelected>>", lambda _event: self._switch_mode())
@@ -175,6 +219,11 @@ class ConnectorApp:
 
         self.https_frame = ttk.LabelFrame(outer, text="正式 HTTPS 地址", padding=14)
         self._field(self.https_frame, "网站地址", self.https_url, 0)
+
+        self.local_frame = ttk.LabelFrame(outer, text="本机项目地址", padding=14)
+        self._field(self.local_frame, "主机地址", self.local_host, 0)
+        self._field(self.local_frame, "端口", self.local_port, 1)
+        self._field(self.local_frame, "API 地址", self.local_api_path, 2)
 
         self.bind_frame = ttk.LabelFrame(outer, text="设备绑定", padding=14)
         self.bind_frame.pack(fill="x", pady=(0, 12))
@@ -193,7 +242,7 @@ class ConnectorApp:
         ttk.Label(state, text="小智凭据：").pack(side="left")
         ttk.Label(state, textvariable=self.saved_xiaozhi, foreground="#287a47").pack(side="left")
         ttk.Label(state, text="    OrangeVC：").pack(side="left")
-        ttk.Label(state, textvariable=self.saved_orangejd, foreground="#287a47").pack(side="left")
+        ttk.Label(state, textvariable=self.saved_orangevc, foreground="#287a47").pack(side="left")
 
         self.model_frame = ttk.LabelFrame(outer, text="语音识别增强（可选）", padding=14)
         ttk.Checkbutton(
@@ -242,6 +291,24 @@ class ConnectorApp:
             style="Sub.TLabel",
         ).pack(side="left", padx=10)
 
+        overview = ttk.LabelFrame(outer, text="连接验收", padding=12)
+        overview.pack(fill="x", pady=(0, 10))
+        overview.columnconfigure((0, 1, 2, 3), weight=1)
+        self._status_item(overview, "OrangeVC 平台", self.platform_health, 0)
+        self._status_item(overview, "小智 MCP", self.xiaozhi_health, 1)
+        self._status_item(overview, "工具发现", self.tools_health, 2)
+        self._status_item(overview, "最近真实调用", self.tool_call_health, 3)
+        ttk.Button(
+            overview,
+            text="测试 OrangeVC",
+            command=self.test_orangevc,
+        ).grid(row=2, column=0, columnspan=2, sticky="ew", padx=(0, 5), pady=(10, 0))
+        ttk.Button(
+            overview,
+            text="查看完整诊断",
+            command=self.open_security_status,
+        ).grid(row=2, column=2, columnspan=2, sticky="ew", padx=(5, 0), pady=(10, 0))
+
         self.status_bar = ttk.Frame(outer)
         self.status_bar.pack(fill="x", pady=(0, 8))
         ttk.Label(self.status_bar, text="连接状态", style="Section.TLabel").pack(side="left")
@@ -257,6 +324,18 @@ class ConnectorApp:
         )
         self.log.pack(fill="both", expand=True)
         self._append_log("准备就绪。测试环境先打开绑定页面，登录后生成绑定码。")
+
+    @staticmethod
+    def _status_item(parent, title: str, variable: tk.StringVar, column: int) -> None:
+        cell = ttk.Frame(parent)
+        cell.grid(row=0, column=column, sticky="nsew", padx=6)
+        ttk.Label(cell, text=title, style="Sub.TLabel").pack(anchor="w")
+        ttk.Label(
+            cell,
+            textvariable=variable,
+            font=("Microsoft YaHei UI", 9, "bold"),
+            wraplength=170,
+        ).pack(anchor="w", pady=(3, 0))
 
     def open_model_settings(self) -> None:
         if self.model_window and self.model_window.winfo_exists():
@@ -324,11 +403,14 @@ class ConnectorApp:
             ttk.Button(parent, text="选择", command=self._choose_key).grid(row=row, column=2, padx=(8, 0))
 
     def _switch_mode(self) -> None:
+        self.test_frame.pack_forget()
+        self.local_frame.pack_forget()
+        self.https_frame.pack_forget()
         if self.mode.get() == TEST_MODE:
-            self.https_frame.pack_forget()
             self.test_frame.pack(fill="x", pady=(10, 12), before=self.bind_frame)
+        elif self.mode.get() == LOCAL_MODE:
+            self.local_frame.pack(fill="x", pady=(10, 12), before=self.bind_frame)
         else:
-            self.test_frame.pack_forget()
             self.https_frame.pack(fill="x", pady=(10, 12), before=self.bind_frame)
 
     def _invalidate_local_model_test(self, *_args) -> None:
@@ -402,14 +484,27 @@ class ConnectorApp:
     def _api_base(self) -> str:
         if self.mode.get() == TEST_MODE:
             return f"http://127.0.0.1:{DEFAULT_PORT}/api"
+        if self.mode.get() == LOCAL_MODE:
+            return local_api_base(
+                self.local_host.get(),
+                self.local_port.get(),
+                self.local_api_path.get(),
+            )
         return https_api_base(self.https_url.get())
 
     def _ensure_tunnel(self) -> None:
         if self.mode.get() != TEST_MODE:
             return
-        if self._port_open(DEFAULT_PORT):
+        if self.tunnel_process and self.tunnel_process.poll() is None:
+            if not self._port_open(DEFAULT_PORT):
+                self._stop_process("tunnel_process")
+                raise RuntimeError("SSH 隧道进程仍在运行，但本地端口不可用，请重新连接。")
             self.events.put("SSH 隧道已经可用。")
             return
+        if self._port_open(DEFAULT_PORT):
+            raise RuntimeError(
+                f"本地端口 {DEFAULT_PORT} 已被其他程序占用。请关闭占用程序后重试。"
+            )
         command = tunnel_command(self.server.get(), self.username.get(), self.key_path.get(), DEFAULT_PORT)
         self.tunnel_process = subprocess.Popen(
             command,
@@ -470,8 +565,9 @@ class ConnectorApp:
                 )
             base_url = self._api_base()
             result = OrangeVCAdapter(base_url).bind(code, device_name)
-            save_orangejd_credentials(base_url, str(result["token"]))
+            save_orangevc_credentials(base_url, str(result["token"]))
             self.events.put(f"OrangeVC 绑定成功：{result['deviceName']}。")
+            self._probe_orangevc()
             self.root.after(0, self._refresh_saved_state)
             self._start_bridge()
             self.root.after(
@@ -488,9 +584,10 @@ class ConnectorApp:
         def work():
             self._set_status("正在连接…")
             load_xiaozhi_endpoint(allow_custom=self.custom_xiaozhi_service.get())
-            base_url, _token = load_orangejd_credentials()
+            base_url, _token = load_orangevc_credentials()
             if urlparse(base_url).hostname in {"127.0.0.1", "localhost", "::1"}:
                 self._ensure_tunnel()
+            self._probe_orangevc()
             self._start_bridge()
             self.root.after(
                 0,
@@ -504,7 +601,7 @@ class ConnectorApp:
     def _start_bridge(self) -> None:
         if self.bridge_process and self.bridge_process.poll() is None:
             self.events.put("Bridge 已经在运行。")
-            self._set_status("已连接")
+            self._set_status("桥接运行中")
             return
         if self.local_model_enabled.get() and not self.local_model_verified:
             raise ValueError("模型配置尚未测试通过，请先点击“测试连接并启用”")
@@ -539,7 +636,39 @@ class ConnectorApp:
             raise RuntimeError("Bridge 启动失败，请查看下方日志")
         route_mode = "规则优先，模型辅助" if agent_mode == "api" else "仅规则识别"
         self.events.put(f"连接器已启动（{route_mode}），正在等待小智语音调用。")
-        self._set_status("已连接")
+        self._set_status("桥接已启动，等待小智")
+
+    def test_orangevc(self) -> None:
+        def work():
+            self._set_status("正在测试 OrangeVC…")
+            self._probe_orangevc()
+            self.events.put("OrangeVC 平台、设备授权和只读工具接口均正常。")
+            self._set_status("OrangeVC 测试通过")
+            self.root.after(
+                0,
+                lambda: messagebox.showinfo(
+                    "测试通过",
+                    "OrangeVC 可以连接，设备授权有效，只读工具调用成功。",
+                ),
+            )
+
+        self._background(work)
+
+    def _probe_orangevc(self) -> dict:
+        try:
+            base_url, token = load_orangevc_credentials()
+            if urlparse(base_url).hostname in {"127.0.0.1", "localhost", "::1"}:
+                self._ensure_tunnel()
+            result = OrangeVCClient(base_url, token).probe()
+            balance = result.get("balance")
+            label = "接口正常" if balance is None else f"接口正常 · 配额 {balance}"
+            self.platform_verified = True
+            self.root.after(0, self.platform_health.set, label)
+            return result
+        except Exception:
+            self.platform_verified = False
+            self.root.after(0, self.platform_health.set, "测试失败")
+            raise
 
     def _read_bridge_log(self) -> None:
         process = self.bridge_process
@@ -557,7 +686,7 @@ class ConnectorApp:
         if not messagebox.askyesno("清除授权", "确定删除本机保存的 OrangeVC 设备授权吗？\n网页中的设备记录仍需单独撤销。"):
             return
         self.stop()
-        clear_orangejd_credentials()
+        clear_orangevc_credentials()
         self._refresh_saved_state()
         self._append_log("本机 OrangeVC 授权已清除。")
 
@@ -566,14 +695,20 @@ class ConnectorApp:
         self._stop_process("tunnel_process")
         (data_dir() / "platform-session.json").unlink(missing_ok=True)
         (data_dir() / "guided-conversation.json").unlink(missing_ok=True)
+        write_runtime_state(
+            bridgeState="stopped",
+            mcpState="waiting",
+            toolsDiscovered=[],
+            lastError="",
+        )
         self.status.set("已停止")
         self._append_log("连接已停止，小智客户端原有功能不受影响。")
 
     def open_security_status(self) -> None:
         window = tk.Toplevel(self.root)
         window.title("安全与诊断")
-        window.geometry("680x430")
-        window.minsize(620, 390)
+        window.geometry("760x560")
+        window.minsize(700, 500)
         window.transient(self.root)
 
         outer = ttk.Frame(window, padding=22)
@@ -600,12 +735,25 @@ class ConnectorApp:
             bridge_running = bool(
                 self.bridge_process and self.bridge_process.poll() is None
             )
+            runtime = read_runtime_state()
+            platform = (
+                self.platform_health.get()
+                if status["orangevc"]
+                else "未绑定"
+            )
             lines = [
                 f"小智凭据：{'已保存' if status['xiaozhi'] else '未配置'}",
                 f"OrangeVC 授权：{'已保存' if status['orangevc'] else '未绑定'}",
                 f"模型密钥：{'已保存' if status['model'] else '未配置'}",
                 f"连接模式：{'自定义兼容服务' if settings.custom_xiaozhi_service else '官方小智'}",
                 f"连接进程：{'运行中' if bridge_running else '未运行'}",
+                "",
+                *diagnostic_lines(
+                    runtime,
+                    process_running=bridge_running,
+                    platform_status=platform,
+                ),
+                "",
                 f"运行数据：{data_dir()}",
                 "",
                 "检查结果：公网平台要求 HTTPS；敏感信息保存在系统凭据库；",
@@ -613,17 +761,6 @@ class ConnectorApp:
             ]
             status_text.set("\n".join(lines))
             self._refresh_saved_state()
-
-        def migrate() -> None:
-            migrated = migrate_legacy_credentials()
-            refresh()
-            messagebox.showinfo(
-                "旧版凭据导入",
-                f"已导入 {len(migrated)} 项旧版凭据。"
-                if migrated
-                else "没有发现需要导入的旧版凭据。",
-                parent=window,
-            )
 
         def clear_part(label: str, operation, stop_connection: bool = False) -> None:
             if not messagebox.askyesno(
@@ -640,7 +777,12 @@ class ConnectorApp:
         actions = ttk.Frame(outer)
         actions.pack(fill="x", pady=(20, 0))
         ttk.Button(actions, text="刷新诊断", command=refresh).pack(side="left")
-        ttk.Button(actions, text="导入旧版凭据", command=migrate).pack(side="left", padx=8)
+        ttk.Button(actions, text="测试 OrangeVC", command=self.test_orangevc).pack(side="left", padx=8)
+        ttk.Button(
+            actions,
+            text="打开运行目录",
+            command=lambda: os.startfile(data_dir()),
+        ).pack(side="left")
 
         cleanup = ttk.LabelFrame(outer, text="凭据清理", padding=12)
         cleanup.pack(fill="x", pady=(16, 0))
@@ -652,7 +794,7 @@ class ConnectorApp:
         ttk.Button(
             cleanup,
             text="清除 OrangeVC 授权",
-            command=lambda: clear_part(" OrangeVC 授权", clear_orangejd_credentials, True),
+            command=lambda: clear_part(" OrangeVC 授权", clear_orangevc_credentials, True),
         ).pack(side="left", padx=8)
         ttk.Button(
             cleanup,
@@ -683,13 +825,35 @@ class ConnectorApp:
         except Exception:
             self.saved_xiaozhi.set("未配置")
         try:
-            base_url, _token = load_orangejd_credentials()
-            self.saved_orangejd.set("已绑定 " + base_url)
+            base_url, _token = load_orangevc_credentials()
+            self.saved_orangevc.set("已绑定 " + base_url)
+            if not self.platform_verified:
+                self.platform_health.set("授权已保存，待测试")
             if base_url.startswith("https://"):
                 self.mode.set(HTTPS_MODE)
                 self.https_url.set(base_url)
+            elif urlparse(base_url).port == DEFAULT_PORT:
+                self.mode.set(TEST_MODE)
+            else:
+                parsed = urlparse(base_url)
+                self.mode.set(LOCAL_MODE)
+                self.local_host.set(parsed.hostname or "127.0.0.1")
+                self.local_port.set(str(parsed.port or 80))
+                self.local_api_path.set(parsed.path or "/api")
+            self._switch_mode()
         except Exception:
-            self.saved_orangejd.set("未绑定")
+            self.saved_orangevc.set("未绑定")
+            self.platform_verified = False
+            self.platform_health.set("未绑定")
+
+    def _refresh_connection_overview(self) -> None:
+        process_running = bool(
+            self.bridge_process and self.bridge_process.poll() is None
+        )
+        state = read_runtime_state()
+        self.xiaozhi_health.set(bridge_summary(state, process_running))
+        self.tools_health.set(tool_discovery_summary(state))
+        self.tool_call_health.set(last_tool_call_summary(state))
 
     def _background(self, function) -> None:
         self._set_busy(True)
@@ -723,6 +887,10 @@ class ConnectorApp:
                 self._append_log(self.events.get_nowait())
         except queue.Empty:
             pass
+        now = time.monotonic()
+        if now - self._last_overview_refresh >= 1:
+            self._last_overview_refresh = now
+            self._refresh_connection_overview()
         self.root.after(150, self._poll_events)
 
     def _append_log(self, text: str) -> None:
@@ -734,6 +902,12 @@ class ConnectorApp:
     def close(self) -> None:
         self._stop_process("bridge_process")
         self._stop_process("tunnel_process")
+        write_runtime_state(
+            bridgeState="stopped",
+            mcpState="waiting",
+            toolsDiscovered=[],
+            lastError="",
+        )
         self.root.destroy()
 
 

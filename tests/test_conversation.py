@@ -109,6 +109,30 @@ class GuidedConversationTest(unittest.TestCase):
         self.assertIn("未读通知", menu["displayOptions"])
         self.assertIn("GitHub 榜单", menu["displayOptions"])
 
+    def test_platform_activation_accepts_natural_voice_variants(self):
+        variants = (
+            "我可以使用 OrangeVC 平台功能了吗",
+            "OrangeVC 平台现在是否可用",
+            "这里支持使用 OrangeVC 平台吗",
+            "帮我连接 OrangeVC 平台",
+            "我能用 Orange VC 平台吗",
+            "启用 OrangeVC 平台功能",
+            "确认当前平台是否支持操作",
+            "激活平台能力",
+        )
+
+        for message in variants:
+            with self.subTest(message=message):
+                self.service.platform_store.clear()
+                self.service.platform_active = False
+                self.service.store.clear()
+                result = self.service.prepare(message)
+                self.assertIn("可以使用了", result["spokenMessage"])
+                self.assertTrue(result["awaitingInput"])
+
+        unrelated = self.service._is_platform_activation("帮我设计一个电商平台")
+        self.assertFalse(unrelated)
+
     def test_platform_activation_survives_mcp_process_recreation(self):
         first = self.service.prepare("可以使用 OrangeVC 平台了吗")
         self.assertIn("你想使用什么功能", first["spokenMessage"])
@@ -161,7 +185,7 @@ class GuidedConversationTest(unittest.TestCase):
         self.assertEqual("notification.unread.read", self.client.prepared[-1][0])
         self.assertEqual("PREPARED", unread["status"])
 
-    def test_running_analysis_locks_other_orangejd_actions_and_lists_results(self):
+    def test_running_analysis_locks_other_orangevc_actions_and_lists_results(self):
         self._prepare_trend()
         running = self.service.prepare("确认继续")
         self.assertTrue(running["busy"])

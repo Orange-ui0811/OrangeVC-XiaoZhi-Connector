@@ -9,30 +9,17 @@ from pathlib import Path
 
 APP_DIR_NAME = "XiaoZhiConnector"
 ENV_HOME = "ORANGEVC_CONNECTOR_HOME"
-LEGACY_ENV_HOME = "ORANGEJD_BRIDGE_HOME"
 
 
 def data_dir() -> Path:
-    override = os.environ.get(ENV_HOME) or os.environ.get(LEGACY_ENV_HOME)
+    override = os.environ.get(ENV_HOME)
     if override:
         root = Path(override).expanduser()
     else:
         base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
         root = Path(base) / "OrangeVC" / APP_DIR_NAME
-        _migrate_legacy_data(Path(base) / "OrangeJD" / "StackChanBridge", root)
     root.mkdir(parents=True, exist_ok=True)
     return root
-
-
-def _migrate_legacy_data(legacy: Path, current: Path) -> None:
-    if current.exists() or not legacy.is_dir():
-        return
-    current.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(
-        legacy,
-        current,
-        ignore=shutil.ignore_patterns("*.log", "__pycache__", "*.pyc"),
-    )
 
 
 @dataclass(frozen=True)

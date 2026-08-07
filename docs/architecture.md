@@ -46,6 +46,6 @@ current conversation. A manual stop clears the active platform session.
 
 ## Compatibility
 
-Version `0.2.x` provides `orangejd_bridge` import shims and legacy command names.
+Public packages, commands, and protocol identifiers use the OrangeVC name.
 Credentials and non-secret runtime settings migrate on first use. New extensions
 must import from `orangevc_xiaozhi_connector`.

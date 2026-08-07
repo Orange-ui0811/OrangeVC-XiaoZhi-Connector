@@ -44,6 +44,14 @@ class OrangeVCClient:
         safe_id = urllib.parse.quote(task_id, safe="")
         return self._request("POST", f"/agent/actions/{safe_id}/cancel", {})
 
+    def probe(self) -> dict[str, Any]:
+        """Validate the platform URL and device token with a read-only action."""
+        return self.prepare(
+            "quota.balance.read",
+            {},
+            "连接诊断：读取当前配额",
+        )
+
     def _request(self, method: str, path: str, body: dict | None = None,
                  authenticated: bool = True) -> dict[str, Any]:
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -68,8 +76,3 @@ class OrangeVCClient:
         if not isinstance(result, dict):
             raise OrangeVCApiError("OrangeVC 返回缺少结果数据")
         return result
-
-
-# One-release compatibility aliases for existing integrations.
-OrangeJdApiError = OrangeVCApiError
-OrangeJdClient = OrangeVCClient

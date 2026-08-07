@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-当前仅维护最新的 `0.2.x` 版本。旧 `0.1.x` 兼容入口只用于迁移。
+当前仅维护最新的 `0.3.x` 版本。旧 `0.2.x` 兼容入口只用于迁移。
 
 ## Reporting a vulnerability
 
