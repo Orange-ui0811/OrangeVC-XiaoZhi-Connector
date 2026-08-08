@@ -1,5 +1,19 @@
 # Security Policy
 
+## Official distribution channels
+
+唯一官方源代码仓库为：
+
+https://github.com/Orange-ui0811/OrangeVC-XiaoZhi-Connector
+
+官方二进制文件和压缩包仅通过以下页面发布：
+
+https://github.com/Orange-ui0811/OrangeVC-XiaoZhi-Connector/releases
+
+来自 Fork、第三方仓库、网盘、群文件或其他下载站的版本均属于非官方分发，
+不在本项目安全支持范围内。报告问题时请同时提供版本标签、Git commit 和下载来源，
+但不要提交任何真实凭据或用户数据。
+
 ## Supported versions
 
 当前仅维护最新的 `0.3.x` 版本。旧 `0.2.x` 兼容入口只用于迁移。

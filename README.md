@@ -2,6 +2,43 @@
 
 [English name: OrangeVC XiaoZhi Connector](docs/architecture.md)
 
+> [!IMPORTANT]
+> 本项目唯一官方源代码仓库为
+> [Orange-ui0811/OrangeVC-XiaoZhi-Connector](https://github.com/Orange-ui0811/OrangeVC-XiaoZhi-Connector)。
+> 官方可执行版本仅通过该仓库的
+> [GitHub Releases](https://github.com/Orange-ui0811/OrangeVC-XiaoZhi-Connector/releases) 发布。
+> Fork、第三方打包、网盘下载及其他仓库中的版本均不属于 OrangeVC 官方版本；
+> 使用前请自行核对发布者、源代码、版本标签和 SHA-256 校验值。
+
+## 凭据安全
+
+以下内容均属于敏感凭据：
+
+- 小智 MCP 地址及其中包含的 MCP Token；
+- OrangeVC 设备令牌；
+- OpenAI 兼容模型服务的 API Key；
+- SSH 私钥、服务器账号及连接信息；
+- 一次性设备绑定码。
+
+请勿将这些内容提交到 Git 仓库，或发布到 Issue、讨论区、聊天记录、截图、录屏、
+教学视频及普通文本配置文件中。连接器使用操作系统凭据库保存 MCP Token、设备令牌
+和模型 API Key；如果怀疑凭据泄露，请立即在对应服务中撤销并重新生成。
+
+自定义 MCP、模型服务和平台适配器可能接收用户输入或拥有与其实现相符的网络权限。
+启用前请自行审查源代码、服务提供方、隐私政策和数据处理规则。
+
+## 许可、官方身份与责任
+
+- [Apache License 2.0](LICENSE)
+- [中文使用风险与责任声明](DISCLAIMER.zh-CN.md)
+- [OrangeVC 名称、商标与官方身份声明](TRADEMARKS.md)
+- [官方 Release 与文件校验规则](RELEASES.md)
+- [安全漏洞报告规则](SECURITY.md)
+
+Apache License 2.0 允许使用、修改和分发代码，但不授予 OrangeVC 商标、品牌或
+“官方版本”身份。修改版必须显著说明其修改和非官方性质，不得使用户误认为其获得
+OrangeVC 官方认可、担保或技术支持。
+
 一个本地运行、可扩展的小智 MCP 连接器。它让小智客户端通过语音调用
 OrangeVC 的受控功能，同时保留平台原有的权限、确认、配额扣除和失败退款规则。
 StackChan 是首个推荐设备，但不是使用本项目的前提。
